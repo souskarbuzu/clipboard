@@ -48,6 +48,12 @@
 #define IDM_LANG_EN     214
 #define IDM_LANG_RU     215
 #define IDM_IGNORE      216
+#define IDM_SZ_0        230
+#define IDM_SZ_1        231
+#define IDM_SZ_2        232
+#define IDM_FONT_0      233
+#define IDM_FONT_1      234
+#define IDM_FONT_2      235
 #define IDM_HK_CUSTOM   219
 #define IDM_HK_BASE     220
 
@@ -102,7 +108,7 @@ static struct {
 
 	COLORREF bg, card, sel, brd, txt, mut, acc;
 	BOOL isRu, defClip, paused, modal;
-	int lang, dpi, ttl, alpha, clipRetry;
+	int lang, dpi, ttl, alpha, clipRetry, wndSz, fontSz;
 	DWORD selfSeq;
 	UINT hkMod, hkVk;
 	HHOOK hook;
@@ -130,7 +136,11 @@ struct PmList {
 	int rowY[16], rowH[16];
 };
 
-static PmList g_pm[4];
+static int WndW() { return g.wndSz == 0 ? 340 : (g.wndSz == 2 ? 460 : 380); }
+static int WndH() { return g.wndSz == 0 ? 260 : (g.wndSz == 2 ? 400 : 320); }
+static int RowH() { return g.fontSz == 0 ? 32 : (g.fontSz == 2 ? 40 : 36); }
+
+static PmList g_pm[8];
 static int g_nPm = 0;
 static int g_pmCmd = 0;
 static HHOOK g_mHook = NULL;
@@ -587,6 +597,9 @@ static void FillList() {
 	} else if (_wcsnicmp(q, L"@color", 6) == 0 && (q[6] == 0 || q[6] == L' ')) {
 		kind = 3;
 		sub = q + 6;
+	} else if (_wcsnicmp(q, L"@pin", 4) == 0 && (q[4] == 0 || q[4] == L' ')) {
+		kind = 4;
+		sub = q + 4;
 	}
 	while (*sub == L' ') ++sub;
 
@@ -599,8 +612,24 @@ static void FillList() {
 			COLORREF tmp;
 			if (it->is_img || it->is_file || !ReadColor(it->text, it->len, &tmp)) continue;
 		}
-		if (!sub[0] || (it->is_img ? StrStrIW(L"image png screenshot", sub) != NULL : StrStrIW(it->text, sub) != NULL))
-			g.vis[g.nVis++] = i;
+		if (kind == 4 && !it->pinned) continue;
+
+		BOOL ok = TRUE;
+		LPCWSTR src = it->is_img ? L"image png screenshot" : it->text;
+		for (LPCWSTR p = sub; *p; ) {
+			while (*p == L' ' || *p == L'\t') ++p;
+			if (!*p) break;
+			WCHAR w[64]{};
+			int n = 0;
+			while (p[n] && p[n] != L' ' && p[n] != L'\t' && n < 63) {
+				w[n] = p[n];
+				++n;
+			}
+			w[n] = 0;
+			p += n;
+			if (!StrStrIW(src, w)) { ok = FALSE; break; }
+		}
+		if (ok) g.vis[g.nVis++] = i;
 	}
 
 	SendMessageW(g.list, LB_RESETCONTENT, 0, 0);
@@ -609,26 +638,28 @@ static void FillList() {
 	if (g.nVis > 0)
 		SendMessageW(g.list, LB_SETCURSEL, 0, 0);
 	if (g.wnd) {
-		RECT sb{ S(WND_W) - S(PAD) - S(6), S(PAD) + S(FIND_H) + S(8), S(WND_W) - S(PAD), S(WND_H) - S(FOOT_H) - S(6) };
+		RECT sb{ S(WndW()) - S(PAD) - S(6), S(PAD) + S(FIND_H) + S(8), S(WndW()) - S(PAD), S(WndH()) - S(FOOT_H) - S(6) };
 		InvalidateRect(g.wnd, &sb, FALSE);
 	}
 }
 
 static void ResizeUI() {
+	int fMain = g.fontSz == 0 ? 13 : (g.fontSz == 2 ? 17 : 15);
+	int fSm = g.fontSz == 0 ? 11 : (g.fontSz == 2 ? 13 : 12);
 	if (g.font) DeleteObject(g.font);
 	if (g.fontSm) DeleteObject(g.fontSm);
-	g.font = CreateFontW(-S(15), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
-	g.fontSm = CreateFontW(-S(12), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+	g.font = CreateFontW(-S(fMain), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+	g.fontSm = CreateFontW(-S(fSm), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
 
-	int w = S(WND_W), pad = S(PAD), sh = S(FIND_H), ly = pad + sh + S(8);
-	int lh = S(WND_H) - ly - S(FOOT_H) - S(6);
+	int w = S(WndW()), pad = S(PAD), sh = S(FIND_H), ly = pad + sh + S(8);
+	int lh = S(WndH()) - ly - S(FOOT_H) - S(6);
 	if (g.find) {
 		SendMessageW(g.find, WM_SETFONT, (WPARAM)g.font, TRUE);
 		MoveWindow(g.find, pad + S(6), pad + S(4), w - pad * 2 - S(12), sh - S(6), TRUE);
 	}
 	if (g.list) {
 		MoveWindow(g.list, pad, ly, w - pad * 2 - S(6), lh, TRUE);
-		SendMessageW(g.list, LB_SETITEMHEIGHT, 0, S(ROW_H));
+		SendMessageW(g.list, LB_SETITEMHEIGHT, 0, S(RowH()));
 	}
 }
 
@@ -897,7 +928,7 @@ static void ShowWnd() {
 	MONITORINFO mi{ sizeof(mi) };
 	GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mi);
 
-	int w = S(WND_W), h = S(WND_H);
+	int w = S(WndW()), h = S(WndH());
 	int x = pt.x + S(16);
 	int y = pt.y + S(16);
 	if (x + w > mi.rcWork.right - 8)
@@ -1240,7 +1271,7 @@ static LRESULT CALLBACK ListProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 	if (msg == WM_MOUSEWHEEL) {
 		RECT lr{};
 		GetClientRect(hwnd, &lr);
-		int vis = (lr.bottom - lr.top) / S(ROW_H);
+		int vis = (lr.bottom - lr.top) / S(RowH());
 		if (vis < 1) vis = 1;
 		int maxTop = g.nVis > vis ? g.nVis - vis : 0;
 		int top = (int)SendMessageW(hwnd, LB_GETTOPINDEX, 0, 0);
@@ -1249,12 +1280,12 @@ static LRESULT CALLBACK ListProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 		if (top < 0) top = 0;
 		if (top > maxTop) top = maxTop;
 		SendMessageW(hwnd, LB_SETTOPINDEX, top, 0);
-		RECT sb{ S(WND_W) - S(PAD) - S(6), S(PAD) + S(FIND_H) + S(8), S(WND_W) - S(PAD), S(WND_H) - S(FOOT_H) - S(6) };
+		RECT sb{ S(WndW()) - S(PAD) - S(6), S(PAD) + S(FIND_H) + S(8), S(WndW()) - S(PAD), S(WndH()) - S(FOOT_H) - S(6) };
 		InvalidateRect(g.wnd, &sb, FALSE);
 		return 0;
 	}
 	if (msg == WM_KEYDOWN && OnKey(wp, FALSE)) {
-		RECT sb{ S(WND_W) - S(PAD) - S(6), S(PAD) + S(FIND_H) + S(8), S(WND_W) - S(PAD), S(WND_H) - S(FOOT_H) - S(6) };
+		RECT sb{ S(WndW()) - S(PAD) - S(6), S(PAD) + S(FIND_H) + S(8), S(WndW()) - S(PAD), S(WndH()) - S(FOOT_H) - S(6) };
 		InvalidateRect(g.wnd, &sb, FALSE);
 		return 0;
 	}
@@ -1420,6 +1451,26 @@ static void DrawRow(const DRAWITEMSTRUCT* dis) {
 	SelectObject(hdc, oldF);
 }
 
+struct SbInfo {
+	int ly, lh, vis, th, ty;
+};
+static BOOL g_sbDrag = FALSE;
+static int g_sbOff = 0;
+
+static BOOL GetSb(HWND hwnd, SbInfo* s) {
+	RECT rc{};
+	GetClientRect(hwnd, &rc);
+	s->ly = S(PAD) + S(FIND_H) + S(8);
+	s->lh = rc.bottom - s->ly - S(FOOT_H) - S(6);
+	s->vis = s->lh / S(RowH());
+	if (!g.list || s->vis <= 0 || g.nVis <= s->vis) return FALSE;
+	int top = (int)SendMessageW(g.list, LB_GETTOPINDEX, 0, 0);
+	s->th = (s->lh * s->vis) / g.nVis;
+	if (s->th < S(18)) s->th = S(18);
+	s->ty = s->ly + ((s->lh - s->th) * top) / (g.nVis - s->vis);
+	return TRUE;
+}
+
 static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 	switch (msg) {
 	case WM_CREATE: {
@@ -1548,6 +1599,18 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 			SaveDword(L"HotkeyMod", g.hkMod);
 			SaveDword(L"HotkeyVk", g.hkVk);
 			SetHook();
+		} else if (id >= IDM_SZ_0 && id <= IDM_SZ_2) {
+			g.wndSz = id - IDM_SZ_0;
+			SaveDword(L"WndSize", (DWORD)g.wndSz);
+			ResizeUI();
+			if (IsWindowVisible(hwnd))
+				SetWindowPos(hwnd, NULL, 0, 0, S(WndW()), S(WndH()), SWP_NOMOVE | SWP_NOZORDER);
+			InvalidateRect(hwnd, NULL, TRUE);
+		} else if (id >= IDM_FONT_0 && id <= IDM_FONT_2) {
+			g.fontSz = id - IDM_FONT_0;
+			SaveDword(L"FontSize", (DWORD)g.fontSz);
+			ResizeUI();
+			InvalidateRect(hwnd, NULL, TRUE);
 		} else if (id == IDM_EXIT) {
 			DestroyWindow(hwnd);
 		}
@@ -1557,7 +1620,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 		if (wp == IDC_LIST) { DrawRow((const DRAWITEMSTRUCT*)lp); return TRUE; }
 		break;
 	case WM_MEASUREITEM:
-		if (((MEASUREITEMSTRUCT*)lp)->CtlID == IDC_LIST) { ((MEASUREITEMSTRUCT*)lp)->itemHeight = S(ROW_H); return TRUE; }
+		if (((MEASUREITEMSTRUCT*)lp)->CtlID == IDC_LIST) { ((MEASUREITEMSTRUCT*)lp)->itemHeight = S(RowH()); return TRUE; }
 		break;
 	case WM_CTLCOLOREDIT:
 		SetTextColor((HDC)wp, g.txt);
@@ -1565,6 +1628,54 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 		return (LRESULT)g.brCard;
 	case WM_CTLCOLORLISTBOX:
 		return (LRESULT)g.brBg;
+	case WM_LBUTTONDOWN: {
+		int x = (short)LOWORD(lp), y = (short)HIWORD(lp);
+		RECT rc{};
+		GetClientRect(hwnd, &rc);
+		SbInfo s{};
+		if (GetSb(hwnd, &s) && x >= rc.right - S(PAD) - S(8) && x <= rc.right - S(PAD) + S(4) && y >= s.ly && y < s.ly + s.lh) {
+			g_sbDrag = TRUE;
+			if (y >= s.ty && y < s.ty + s.th) {
+				g_sbOff = y - s.ty;
+			} else if (s.lh > s.th) {
+				g_sbOff = s.th / 2;
+				int ny = y - g_sbOff;
+				if (ny < s.ly) ny = s.ly;
+				if (ny > s.ly + s.lh - s.th) ny = s.ly + s.lh - s.th;
+				int top = ((ny - s.ly) * (g.nVis - s.vis) + (s.lh - s.th) / 2) / (s.lh - s.th);
+				SendMessageW(g.list, LB_SETTOPINDEX, top, 0);
+				RECT sb{ rc.right - S(PAD) - S(6), s.ly, rc.right - S(PAD), s.ly + s.lh };
+				InvalidateRect(hwnd, &sb, FALSE);
+			}
+			SetCapture(hwnd);
+			return 0;
+		}
+		break;
+	}
+	case WM_MOUSEMOVE:
+		if (g_sbDrag) {
+			SbInfo s{};
+			if (GetSb(hwnd, &s) && s.lh > s.th) {
+				int ny = (short)HIWORD(lp) - g_sbOff;
+				if (ny < s.ly) ny = s.ly;
+				if (ny > s.ly + s.lh - s.th) ny = s.ly + s.lh - s.th;
+				int top = ((ny - s.ly) * (g.nVis - s.vis) + (s.lh - s.th) / 2) / (s.lh - s.th);
+				SendMessageW(g.list, LB_SETTOPINDEX, top, 0);
+				RECT rc{};
+				GetClientRect(hwnd, &rc);
+				RECT sb{ rc.right - S(PAD) - S(6), s.ly, rc.right - S(PAD), s.ly + s.lh };
+				InvalidateRect(hwnd, &sb, FALSE);
+			}
+			return 0;
+		}
+		break;
+	case WM_LBUTTONUP:
+		if (g_sbDrag) {
+			g_sbDrag = FALSE;
+			ReleaseCapture();
+			return 0;
+		}
+		break;
 	case WM_PAINT: {
 		PAINTSTRUCT ps{};
 		HDC hdc = BeginPaint(hwnd, &ps);
@@ -1590,18 +1701,12 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 			L"Клик: вставить  |  Space: просмотр  |  ПКМ: меню  |  Ctrl+P: пин"), -1, &foot, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 		SelectObject(hdc, oldF);
 
-		int ly = S(PAD) + S(FIND_H) + S(8);
-		int lh = rc.bottom - ly - S(FOOT_H) - S(6);
-		RECT trkBg{ rc.right - S(PAD) - S(4), ly, rc.right - S(PAD), ly + lh };
+		SbInfo s{};
+		BOOL hasSb = GetSb(hwnd, &s);
+		RECT trkBg{ rc.right - S(PAD) - S(4), s.ly, rc.right - S(PAD), s.ly + s.lh };
 		FillRect(hdc, &trkBg, g.brBg);
-		int vis = lh / S(ROW_H);
-		if (g.list && vis > 0 && g.nVis > vis) {
-			int top = (int)SendMessageW(g.list, LB_GETTOPINDEX, 0, 0);
-			int th = (lh * vis) / g.nVis;
-			if (th < S(18)) th = S(18);
-			int maxTop = g.nVis - vis;
-			int ty = ly + ((lh - th) * top) / maxTop;
-			RECT trk{ rc.right - S(PAD) - S(3), ty, rc.right - S(PAD), ty + th };
+		if (hasSb) {
+			RECT trk{ rc.right - S(PAD) - S(3), s.ty, rc.right - S(PAD), s.ty + s.th };
 			HBRUSH tb = CreateSolidBrush(g.brd);
 			FillRect(hdc, &trk, tb);
 			DeleteObject(tb);
@@ -1638,6 +1743,16 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 			PmAdd(langMenu, IDM_LANG_EN, L"English", g.lang == 1);
 			PmAdd(langMenu, IDM_LANG_RU, L"Русский", g.lang == 2);
 
+			int szMenu = PmNew();
+			PmAdd(szMenu, IDM_SZ_0, TR(L"Compact", L"Компактное"), g.wndSz == 0);
+			PmAdd(szMenu, IDM_SZ_1, TR(L"Normal", L"Обычное"), g.wndSz == 1);
+			PmAdd(szMenu, IDM_SZ_2, TR(L"Wide", L"Широкое"), g.wndSz == 2);
+
+			int fontMenu = PmNew();
+			PmAdd(fontMenu, IDM_FONT_0, TR(L"Small", L"Мелкий"), g.fontSz == 0);
+			PmAdd(fontMenu, IDM_FONT_1, TR(L"Medium", L"Средний"), g.fontSz == 1);
+			PmAdd(fontMenu, IDM_FONT_2, TR(L"Large", L"Крупный"), g.fontSz == 2);
+
 			BOOL startup = FALSE;
 			HKEY rkey = NULL;
 			if (RegOpenKeyExW(HKEY_CURRENT_USER, REG_RUN, 0, KEY_READ, &rkey) == ERROR_SUCCESS) {
@@ -1658,6 +1773,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 			PmAdd(menu, IDM_IGNORE, TR(L"Ignore list...", L"Игнор-лист..."));
 			PmAdd(menu, 0, TR(L"Auto-clear", L"Автоочистка"), FALSE, ttlMenu);
 			PmAdd(menu, 0, TR(L"Language", L"Язык"), FALSE, langMenu);
+			PmAdd(menu, 0, TR(L"Window size", L"Размер окна"), FALSE, szMenu);
+			PmAdd(menu, 0, TR(L"Font", L"Шрифт"), FALSE, fontMenu);
 			PmAdd(menu, IDM_CLEAR, TR(L"Clear unpinned", L"Очистить незакреплённые"));
 			PmAdd(menu, IDM_RUN, TR(L"Start with Windows", L"Автозапуск с Windows"), startup);
 			PmSep(menu);
@@ -1704,6 +1821,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
 	g.dpi = 96;
 	g.hkMod = MOD_CONTROL | MOD_SHIFT;
 	g.hkVk = 'V';
+	g.wndSz = 1;
+	g.fontSz = 1;
 	g.alpha = 255;
 	g.cfSkip = RegisterClipboardFormatW(L"ExcludeClipboardContentFromMonitorProcessing");
 	g.cfStore = RegisterClipboardFormatW(L"CanIncludeInClipboardHistory");
@@ -1720,6 +1839,10 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
 		if (RegQueryValueExW(key, L"AutoClearDays", NULL, NULL, (BYTE*)&val, &sz) == ERROR_SUCCESS) g.ttl = (int)val;
 		sz = sizeof(val);
 		if (RegQueryValueExW(key, L"LangMode", NULL, NULL, (BYTE*)&val, &sz) == ERROR_SUCCESS && val <= 2) g.lang = (int)val;
+		sz = sizeof(val);
+		if (RegQueryValueExW(key, L"WndSize", NULL, NULL, (BYTE*)&val, &sz) == ERROR_SUCCESS && val <= 2) g.wndSz = (int)val;
+		sz = sizeof(val);
+		if (RegQueryValueExW(key, L"FontSize", NULL, NULL, (BYTE*)&val, &sz) == ERROR_SUCCESS && val <= 2) g.fontSz = (int)val;
 		RegCloseKey(key);
 	}
 
@@ -1764,7 +1887,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
 	g.nid.hIcon = g.ico;
 
 	g.wnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED, wc.lpszClassName, APP_TITLE,
-		WS_POPUP, 0, 0, WND_W, WND_H, NULL, NULL, hInst, NULL);
+		WS_POPUP, 0, 0, WndW(), WndH(), NULL, NULL, hInst, NULL);
 	if (!g.wnd) {
 		Gdiplus::GdiplusShutdown(gdipToken);
 		if (mutex) CloseHandle(mutex);
