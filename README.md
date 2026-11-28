@@ -138,6 +138,12 @@ Password managers (`keepass.exe`, `keepassxc.exe`, `bitwarden.exe`, `1password.e
 
 ---
 
+## Bugs & PRs
+
+Hit a bug or weird edge case? Open an [issue](https://github.com/souskarbuzu/clipboard/issues) with your Windows version and steps to reproduce. If you want to fix it yourself or add something small, pull requests are welcome.
+
+---
+
 ## License
 
 [MIT](LICENSE)
