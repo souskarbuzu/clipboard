@@ -19,7 +19,7 @@ jobs:
         uses: microsoft/setup-msbuild@v2
 
       - name: Build x64 Release
-        run: msbuild clipboard.vcxproj /p:Configuration=Release /p:Platform=x64 /m
+        run: msbuild clipboard.vcxproj /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143 /m
 
       - name: Upload Release
         uses: softprops/action-gh-release@v2
