@@ -587,6 +587,10 @@ static void FillList() {
 		SendMessageW(g.list, LB_ADDSTRING, 0, (LPARAM)L"");
 	if (g.nVis > 0)
 		SendMessageW(g.list, LB_SETCURSEL, 0, 0);
+	if (g.wnd) {
+		RECT sb{ S(WND_W) - S(PAD) - S(6), S(PAD) + S(FIND_H) + S(8), S(WND_W) - S(PAD), S(WND_H) - S(FOOT_H) - S(6) };
+		InvalidateRect(g.wnd, &sb, FALSE);
+	}
 }
 
 static void ResizeUI() {
@@ -602,7 +606,7 @@ static void ResizeUI() {
 		MoveWindow(g.find, pad + S(6), pad + S(4), w - pad * 2 - S(12), sh - S(6), TRUE);
 	}
 	if (g.list) {
-		MoveWindow(g.list, pad, ly, w - pad * 2, lh, TRUE);
+		MoveWindow(g.list, pad, ly, w - pad * 2 - S(6), lh, TRUE);
 		SendMessageW(g.list, LB_SETITEMHEIGHT, 0, S(ROW_H));
 	}
 }
@@ -1212,7 +1216,27 @@ static LRESULT CALLBACK EditProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 static LRESULT CALLBACK ListProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-	if (msg == WM_KEYDOWN && OnKey(wp, FALSE)) return 0;
+	if (msg == WM_MOUSEWHEEL) {
+		RECT lr{};
+		GetClientRect(hwnd, &lr);
+		int vis = (lr.bottom - lr.top) / S(ROW_H);
+		if (vis < 1) vis = 1;
+		int maxTop = g.nVis > vis ? g.nVis - vis : 0;
+		int top = (int)SendMessageW(hwnd, LB_GETTOPINDEX, 0, 0);
+		int step = (GET_WHEEL_DELTA_WPARAM(wp) > 0) ? -2 : 2;
+		top += step;
+		if (top < 0) top = 0;
+		if (top > maxTop) top = maxTop;
+		SendMessageW(hwnd, LB_SETTOPINDEX, top, 0);
+		RECT sb{ S(WND_W) - S(PAD) - S(6), S(PAD) + S(FIND_H) + S(8), S(WND_W) - S(PAD), S(WND_H) - S(FOOT_H) - S(6) };
+		InvalidateRect(g.wnd, &sb, FALSE);
+		return 0;
+	}
+	if (msg == WM_KEYDOWN && OnKey(wp, FALSE)) {
+		RECT sb{ S(WND_W) - S(PAD) - S(6), S(PAD) + S(FIND_H) + S(8), S(WND_W) - S(PAD), S(WND_H) - S(FOOT_H) - S(6) };
+		InvalidateRect(g.wnd, &sb, FALSE);
+		return 0;
+	}
 	if (msg == WM_CHAR && (wp == '\r' || wp == '\n' || wp == 27 || wp == 16)) return 0;
 
 	if (msg == WM_MOUSEMOVE) {
@@ -1389,7 +1413,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 		g.oldFind = (WNDPROC)SetWindowLongPtrW(g.find, GWLP_WNDPROC, (LONG_PTR)EditProc);
 
 		g.list = CreateWindowExW(0, L"LISTBOX", L"",
-			WS_CHILD | WS_VISIBLE | WS_VSCROLL | LBS_OWNERDRAWFIXED | LBS_NOINTEGRALHEIGHT | LBS_NOTIFY,
+			WS_CHILD | WS_VISIBLE | LBS_OWNERDRAWFIXED | LBS_NOINTEGRALHEIGHT | LBS_NOTIFY,
 			0, 0, 100, 100, hwnd, (HMENU)IDC_LIST, NULL, NULL);
 		g.oldList = (WNDPROC)SetWindowLongPtrW(g.list, GWLP_WNDPROC, (LONG_PTR)ListProc);
 
@@ -1545,6 +1569,23 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 		DrawTextW(hdc, TR(L"Click: paste  |  Space: quick look  |  RMB: menu  |  Ctrl+P: pin",
 			L"Клик: вставить  |  Space: просмотр  |  ПКМ: меню  |  Ctrl+P: пин"), -1, &foot, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 		SelectObject(hdc, oldF);
+
+		int ly = S(PAD) + S(FIND_H) + S(8);
+		int lh = rc.bottom - ly - S(FOOT_H) - S(6);
+		RECT trkBg{ rc.right - S(PAD) - S(4), ly, rc.right - S(PAD), ly + lh };
+		FillRect(hdc, &trkBg, g.brBg);
+		int vis = lh / S(ROW_H);
+		if (g.list && vis > 0 && g.nVis > vis) {
+			int top = (int)SendMessageW(g.list, LB_GETTOPINDEX, 0, 0);
+			int th = (lh * vis) / g.nVis;
+			if (th < S(18)) th = S(18);
+			int maxTop = g.nVis - vis;
+			int ty = ly + ((lh - th) * top) / maxTop;
+			RECT trk{ rc.right - S(PAD) - S(3), ty, rc.right - S(PAD), ty + th };
+			HBRUSH tb = CreateSolidBrush(g.brd);
+			FillRect(hdc, &trk, tb);
+			DeleteObject(tb);
+		}
 		EndPaint(hwnd, &ps);
 		return 0;
 	}
