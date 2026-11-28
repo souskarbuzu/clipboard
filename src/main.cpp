@@ -1332,17 +1332,16 @@ static void DrawRow(const DRAWITEMSTRUCT* dis) {
 	}
 
 	SetBkMode(hdc, TRANSPARENT);
-	int lx = rc.left + S(14);
-	if (dis->itemID < 9) {
-		SelectObject(hdc, g.fontSm);
-		SetTextColor(hdc, g.mut);
-		WCHAR idxBuf[2]{ (WCHAR)(L'1' + dis->itemID), 0 };
-		RECT ir{ lx, rc.top, lx + S(14), rc.bottom };
-		DrawTextW(hdc, idxBuf, 1, &ir, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-		lx += S(16);
-	}
+	int lx = rc.left + S(12);
+	HGDIOBJ oldF = SelectObject(hdc, g.fontSm);
+	SetTextColor(hdc, g.mut);
+	WCHAR idxBuf[12]{};
+	int idxLen = swprintf_s(idxBuf, L"%u", dis->itemID + 1);
+	RECT ir{ lx, rc.top, lx + S(22), rc.bottom };
+	DrawTextW(hdc, idxBuf, idxLen, &ir, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+	lx += S(28);
 
-	HGDIOBJ oldF = SelectObject(hdc, g.font);
+	SelectObject(hdc, g.font);
 	SetTextColor(hdc, g.txt);
 	if (it->is_img) {
 		int th = (rc.bottom - rc.top) - S(12);
