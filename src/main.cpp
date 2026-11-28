@@ -133,6 +133,26 @@ struct PmList {
 static PmList g_pm[4];
 static int g_nPm = 0;
 static int g_pmCmd = 0;
+static HHOOK g_mHook = NULL;
+static HWND g_pmOwner = NULL;
+
+static LRESULT CALLBACK MenuMouse(int code, WPARAM wp, LPARAM lp) {
+	if (code == HC_ACTION && (wp == WM_LBUTTONDOWN || wp == WM_RBUTTONDOWN || wp == WM_MBUTTONDOWN)) {
+		const MSLLHOOKSTRUCT* ms = (const MSLLHOOKSTRUCT*)lp;
+		BOOL hit = FALSE;
+		for (int i = 0; i < g_nPm; ++i) {
+			if (!g_pm[i].wnd) continue;
+			RECT rc{};
+			GetWindowRect(g_pm[i].wnd, &rc);
+			if (PtInRect(&rc, ms->pt)) { hit = TRUE; break; }
+		}
+		if (!hit) {
+			g_pmCmd = -1;
+			if (g_pmOwner) PostMessageW(g_pmOwner, WM_NULL, 0, 0);
+		}
+	}
+	return CallNextHookEx(g_mHook, code, wp, lp);
+}
 
 static int PmNew() {
 	int idx = g_nPm++;
@@ -343,20 +363,13 @@ static LRESULT CALLBACK MenuProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 static int RunMenu(int root, int x, int y, HWND owner) {
 	g.modal = TRUE;
 	g_pmCmd = 0;
+	g_pmOwner = owner;
 	PmShow(root, x, y, owner);
+	g_mHook = SetWindowsHookExW(WH_MOUSE_LL, MenuMouse, NULL, 0);
 
 	MSG msg{};
 	while (g_pmCmd == 0 && GetMessageW(&msg, NULL, 0, 0) > 0) {
-		if (msg.message == WM_LBUTTONDOWN || msg.message == WM_RBUTTONDOWN || msg.message == WM_MBUTTONDOWN) {
-			BOOL ours = FALSE;
-			for (int i = 0; i < g_nPm; ++i) {
-				if (msg.hwnd == g_pm[i].wnd) { ours = TRUE; break; }
-			}
-			if (!ours) {
-				g_pmCmd = -1;
-				break;
-			}
-		} else if (msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE) {
+		if (msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE) {
 			g_pmCmd = -1;
 			break;
 		} else if (msg.message == WM_ACTIVATEAPP && msg.wParam == FALSE) {
@@ -367,6 +380,12 @@ static int RunMenu(int root, int x, int y, HWND owner) {
 		DispatchMessageW(&msg);
 	}
 
+	if (g_mHook) {
+		UnhookWindowsHookEx(g_mHook);
+		g_mHook = NULL;
+	}
+	g_pmOwner = NULL;
+
 	for (int i = g_nPm - 1; i >= 0; --i) {
 		if (g_pm[i].wnd) {
 			DestroyWindow(g_pm[i].wnd);
@@ -375,6 +394,8 @@ static int RunMenu(int root, int x, int y, HWND owner) {
 	}
 	g_nPm = 0;
 	g.modal = FALSE;
+	if (g_pmCmd <= 0 && IsWindowVisible(g.wnd) && GetForegroundWindow() != g.wnd)
+		ShowWindow(g.wnd, SW_HIDE);
 	return g_pmCmd > 0 ? g_pmCmd : 0;
 }
 
