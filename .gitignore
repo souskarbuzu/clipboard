@@ -1,0 +1,12 @@
+.vs/
+x64/
+clipboard/
+clean-clip/
+*.user
+*.pdb
+*.iobj
+*.ipdb
+*.obj
+*.res
+*.tlog
+*.log
